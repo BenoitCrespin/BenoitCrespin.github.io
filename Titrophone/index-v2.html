@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Le Titrophone</title>
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <style>
+      body { margin: 0; overflow: hidden; }
+      #info { position: absolute; top: 10px; left: 10px; color: white; font-family: Arial, sans-serif; z-index: 10; pointer-events: none; }
+    </style>
+    <script>
+      // Un mot cliquable : modifie le titre et joue le son
+      AFRAME.registerComponent('buzz-word', {
+        schema: {
+          headline: { type: 'string' },
+          color: { type: 'color', default: '#F44' }
+        },
+        init: function () {
+          const el = this.el;
+          this.dernierClic = 0;
+          el.addEventListener('click', () => {
+            // Ignore un double clic (curseur + secours de la gâchette)
+            const maintenant = performance.now();
+            if (maintenant - this.dernierClic < 300) return;
+            this.dernierClic = maintenant;
+            const titre = document.querySelector('#titre');
+            titre.setAttribute('text', { value: this.data.headline, color: this.data.color });
+            const son = document.querySelector('#sonLike').components.sound;
+            son.stopSound();
+            son.playSound();
+          });
+          // Retour visuel au survol (souris ou laser)
+          this.hover = false;
+          el.addEventListener('mouseenter', () => { this.hover = true; });
+          el.addEventListener('mouseleave', () => { this.hover = false; });
+
+          // Animation : chaque mot a son propre décalage pour ne pas bouger en même temps
+          this.phase = Math.random() * Math.PI * 2;
+          this.baseY = el.object3D.position.y;
+        },
+        // Les mots flottent, tournent légèrement et pulsent pour attirer l'attention
+        tick: function (time) {
+          const o = this.el.object3D;
+          const t = time / 1000 + this.phase;
+          o.position.y = this.baseY + 0.04 * Math.sin(t * 1.5);
+          o.rotation.y = 0.25 * Math.sin(t * 0.8);
+          const s = (this.hover ? 1.15 : 1) * (1 + 0.05 * Math.sin(t * 3));
+          o.scale.set(s, s, s);
+        }
+      });
+
+      // Manette : clique sur le mot visé avec la gâchette (secours si le clic du laser ne passe pas)
+      AFRAME.registerComponent('gachette', {
+        init: function () {
+          const el = this.el;
+          const cible = () => {
+            const ray = el.components.raycaster;
+            return ray && ray.intersectedEls.length ? ray.intersectedEls[0] : null;
+          };
+
+          // Événement WebXR natif "select" (gâchette) : on clique nous-mêmes sur le mot visé
+          this.onSelect = (e) => {
+            if (e.inputSource.handedness !== el.getAttribute('laser-controls').hand) return;
+            const c = cible();
+            if (c) c.emit('click');
+          };
+          el.sceneEl.addEventListener('enter-vr', () => {
+            const session = el.sceneEl.xrSession;
+            if (!session) return;
+            session.addEventListener('select', this.onSelect);
+
+            // A-Frame ne détecte les manettes que sur l'événement "inputsourceschange" :
+            // s'il est passé avant l'entrée en VR, aucune manette n'est vue. On force la détection.
+            const systeme = el.sceneEl.systems['tracked-controls'];
+            const detecter = () => {
+              if (!el.sceneEl.xrSession) return;
+              if (session.inputSources.length && systeme.controllers.length !== session.inputSources.length) {
+                systeme.onInputSourcesChange();
+              }
+            };
+            [0, 500, 1500, 3000].forEach(delai => setTimeout(detecter, delai));
+          });
+        }
+      });
+    </script>
+  </head>
+  <body>
+    <!-- cursor rayOrigin:mouse = clic souris dans le navigateur -->
+    <a-scene cursor="rayOrigin: mouse" raycaster="objects: .clickable" background="color: #000">
+
+      <!-- Titre initial (neutre) -->
+      <a-entity id="titre"
+                text="value: An incident happened in the city; font: exo2bold; align: center; width: 3; color: #AAA"
+                position="0 1.8 -2"></a-entity>
+
+      <!-- Mots à cliquer -->
+      <a-plane class="clickable" position="-0.8 1.3 -1.5" width="0.6" height="0.18"
+               material="color: #600; opacity: 0.8; transparent: true"
+               text="value: SCANDAL; font: exo2bold; align: center; width: 1.5; color: #F00"
+               buzz-word="headline: A SCANDAL happened in the city; color: #F44"></a-plane>
+
+      <a-plane class="clickable" position="0.8 1.3 -1.5" width="0.6" height="0.18"
+               material="color: #600; opacity: 0.8; transparent: true"
+               text="value: GLOBAL; font: exo2bold; align: center; width: 1.5; color: #F00"
+               buzz-word="headline: A GLOBAL incident happened in the city; color: #F66"></a-plane>
+
+      <a-plane class="clickable" position="0 1.0 -1.8" width="0.6" height="0.18"
+               material="color: #600; opacity: 0.8; transparent: true"
+               text="value: shook; font: exo2bold; align: center; width: 1.5; color: #F00"
+               buzz-word="headline: An incident shook the city; color: #F88"></a-plane>
+
+      <!-- Son joué à chaque clic -->
+      <a-entity id="sonLike" sound="src: url(./freesound_community-gasp-7063.mp3); volume: 0.5; autoplay: false; positional: false"></a-entity>
+
+      <!-- Sol et lumière -->
+      <a-plane position="0 0 -4" rotation="-90 0 0" width="10" height="10" color="#222"></a-plane>
+      <a-light type="ambient" color="#888"></a-light>
+      <a-light type="directional" intensity="0.5" position="-1 1 0"></a-light>
+      <a-light type="directional" intensity="0.5" position="1 1 0"></a-light>
+
+      <!-- Joueur : caméra + manettes gauche et droite (laser, clic avec la gâchette) -->
+      <a-entity id="rig">
+        <a-entity camera look-controls wasd-controls position="0 1.6 0"></a-entity>
+        <a-entity laser-controls="hand: left" raycaster="objects: .clickable; far: 10" gachette></a-entity>
+        <a-entity laser-controls="hand: right" raycaster="objects: .clickable; far: 10" gachette></a-entity>
+      </a-entity>
+    </a-scene>
+
+    <!-- Instructions -->
+    <div id="info">
+      <strong>The Headline Machine</strong><br>
+      Click the red words to turn the headline into buzz!<br>
+      (Mouse in the browser, controller trigger on Quest)
+    </div>
+  </body>
+</html>
